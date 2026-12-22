@@ -1,0 +1,6 @@
+{
+  "name": "Blaze & Onyxfang",
+  "description": "Visual character reference archive, color palettes, editable trait sheets, and gallery for Blaze and Onyxfang.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
