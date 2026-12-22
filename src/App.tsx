@@ -15,6 +15,7 @@ import { StatusPanel } from './components/StatusPanel';
 import { TitleScreen } from './components/TitleScreen';
 import { WorldMapModal } from './components/WorldMapModal';
 import { INITIAL_GAME_STATE, WORLD_LOCATIONS } from './data/world';
+import { runLocalGameTurn } from './game/storyEngine';
 import type {
   ActiveCharacterId,
   GameState,
@@ -128,7 +129,7 @@ export default function App() {
     handleStartNew();
   };
 
-  const submitAction = async (rawAction: string) => {
+  const submitAction = (rawAction: string) => {
     const trimmed = rawAction.trim();
     if (!trimmed || isLoading || gameState.isGameOver) return;
 
@@ -152,135 +153,121 @@ export default function App() {
 
     setGameState(stateForRequest);
 
-    try {
-      const response = await fetch('/api/game/turn', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          gameState: stateForRequest,
-          playerAction: trimmed,
-        }),
-      });
+    window.setTimeout(() => {
+      try {
+        const result: TurnApiResponse = runLocalGameTurn(stateForRequest, trimmed);
+        const nextLoc: LocationId = WORLD_LOCATIONS[result.activeLocationId]
+          ? result.activeLocationId
+          : gameState.locationId;
 
-      const data = await response.json();
+        const d = result.statDeltas ?? {};
+        const nextStats = {
+          health: clamp(gameState.stats.health + (d.health ?? 0)),
+          injurySeverity: clamp(gameState.stats.injurySeverity + (d.injurySeverity ?? 0)),
+          fury: clamp(gameState.stats.fury + (d.fury ?? 0)),
+          stealth: clamp(gameState.stats.stealth + (d.stealth ?? 0)),
+          combat: clamp(gameState.stats.combat + (d.combat ?? 0)),
+          tigerBond: clamp(gameState.stats.tigerBond + (d.tigerBond ?? 0)),
+          reputation: clamp(gameState.stats.reputation + (d.reputation ?? 0)),
+        };
 
-      if (!response.ok) {
-        throw new Error(data?.error || 'Could not reach the game engine.');
+        let nextWounds = [...gameState.wounds];
+        if (result.healedWound) {
+          const target = result.healedWound.toLowerCase();
+          nextWounds = nextWounds.filter((w) => !w.toLowerCase().includes(target));
+        }
+        if (
+          result.newWound &&
+          !nextWounds.some((w) => w.toLowerCase() === result.newWound!.toLowerCase())
+        ) {
+          nextWounds = [...nextWounds.slice(-5), result.newWound];
+        }
+
+        const nextWorldScars = [...gameState.worldScars];
+        if (
+          result.worldScarAdded &&
+          !nextWorldScars.includes(result.worldScarAdded)
+        ) {
+          nextWorldScars.push(result.worldScarAdded);
+        }
+
+        const nextLocationStates = { ...gameState.locationStates };
+        if (result.locationConditionUpdate) {
+          nextLocationStates[nextLoc] = result.locationConditionUpdate;
+        }
+
+        const worldNotes: string[] = [];
+        if (result.newWound) worldNotes.push(`New wound: ${result.newWound}`);
+        if (result.tigersSavedDelta && result.tigersSavedDelta > 0) {
+          worldNotes.push(`Tigers saved: +${result.tigersSavedDelta}`);
+        }
+        if (result.tigersLostDelta && result.tigersLostDelta > 0) {
+          worldNotes.push(`Tiger lost: ${result.tigersLostDelta}`);
+        }
+        if (result.campsDestroyedDelta && result.campsDestroyedDelta > 0) {
+          worldNotes.push('Camp destroyed');
+        }
+        if (result.worldScarAdded) {
+          worldNotes.push(result.worldScarAdded);
+        }
+
+        const narratorEntry: StoryEntry = {
+          id: `narrator-${Date.now()}`,
+          turn: gameState.turn + 1,
+          role: 'narrator',
+          text: result.narration,
+          locationId: nextLoc,
+          sceneBeat: result.sceneBeat,
+          speaker: result.activeCharacter,
+          statDeltas: d,
+          worldNote: worldNotes.length > 0 ? worldNotes.join(' · ') : undefined,
+        };
+
+        setGameState((prev) => ({
+          ...prev,
+          turn: prev.turn + 1,
+          locationId: nextLoc,
+          activeCharacter: result.activeCharacter ?? prev.activeCharacter,
+          sceneBeat: result.sceneBeat ?? prev.sceneBeat,
+          stats: nextStats,
+          wounds: nextWounds,
+          tigersSaved: Math.max(0, prev.tigersSaved + (result.tigersSavedDelta ?? 0)),
+          tigersLost: Math.max(0, prev.tigersLost + (result.tigersLostDelta ?? 0)),
+          campsDestroyed: Math.max(
+            0,
+            prev.campsDestroyed + (result.campsDestroyedDelta ?? 0)
+          ),
+          activePoacherCamps: Math.max(
+            0,
+            prev.activePoacherCamps + (result.activePoacherCampsDelta ?? 0)
+          ),
+          worldScars: nextWorldScars,
+          locationStates: nextLocationStates,
+          choices:
+            Array.isArray(result.choices) && result.choices.length > 0
+              ? result.choices.slice(0, 4)
+              : prev.choices,
+          blazeStatus: result.blazeStatus ?? prev.blazeStatus,
+          irisStatus: result.irisStatus ?? prev.irisStatus,
+          bossStatus: result.bossStatus ?? prev.bossStatus,
+          captureArcCompleted: Boolean(
+            prev.captureArcCompleted || result.captureArcCompleted
+          ),
+          bossDefeated: Boolean(prev.bossDefeated || result.bossDefeated),
+          isGameOver: Boolean(result.isGameOver || nextStats.health === 0),
+          endingSummary: result.endingSummary ?? prev.endingSummary,
+          entries: [...prev.entries, narratorEntry],
+        }));
+      } catch (err: unknown) {
+        const message =
+          err instanceof Error ? err.message : 'Unable to continue the story right now.';
+        setErrorMsg(message);
+        setLastFailedAction(trimmed);
+        setGameState(gameState);
+      } finally {
+        setIsLoading(false);
       }
-
-      const result = data as TurnApiResponse;
-      const nextLoc: LocationId = WORLD_LOCATIONS[result.activeLocationId]
-        ? result.activeLocationId
-        : gameState.locationId;
-
-      const d = result.statDeltas ?? {};
-      const nextStats = {
-        health: clamp(gameState.stats.health + (d.health ?? 0)),
-        injurySeverity: clamp(gameState.stats.injurySeverity + (d.injurySeverity ?? 0)),
-        fury: clamp(gameState.stats.fury + (d.fury ?? 0)),
-        stealth: clamp(gameState.stats.stealth + (d.stealth ?? 0)),
-        combat: clamp(gameState.stats.combat + (d.combat ?? 0)),
-        tigerBond: clamp(gameState.stats.tigerBond + (d.tigerBond ?? 0)),
-        reputation: clamp(gameState.stats.reputation + (d.reputation ?? 0)),
-      };
-
-      let nextWounds = [...gameState.wounds];
-      if (result.healedWound) {
-        const target = result.healedWound.toLowerCase();
-        nextWounds = nextWounds.filter((w) => !w.toLowerCase().includes(target));
-      }
-      if (
-        result.newWound &&
-        !nextWounds.some((w) => w.toLowerCase() === result.newWound!.toLowerCase())
-      ) {
-        nextWounds = [...nextWounds.slice(-5), result.newWound];
-      }
-
-      const nextWorldScars = [...gameState.worldScars];
-      if (
-        result.worldScarAdded &&
-        !nextWorldScars.includes(result.worldScarAdded)
-      ) {
-        nextWorldScars.push(result.worldScarAdded);
-      }
-
-      const nextLocationStates = { ...gameState.locationStates };
-      if (result.locationConditionUpdate) {
-        nextLocationStates[nextLoc] = result.locationConditionUpdate;
-      }
-
-      const worldNotes: string[] = [];
-      if (result.newWound) worldNotes.push(`New wound: ${result.newWound}`);
-      if (result.tigersSavedDelta && result.tigersSavedDelta > 0) {
-        worldNotes.push(`Tigers saved: +${result.tigersSavedDelta}`);
-      }
-      if (result.tigersLostDelta && result.tigersLostDelta > 0) {
-        worldNotes.push(`Tiger lost: ${result.tigersLostDelta}`);
-      }
-      if (result.campsDestroyedDelta && result.campsDestroyedDelta > 0) {
-        worldNotes.push(`Camp destroyed`);
-      }
-      if (result.worldScarAdded) {
-        worldNotes.push(result.worldScarAdded);
-      }
-
-      const narratorEntry: StoryEntry = {
-        id: `narrator-${Date.now()}`,
-        turn: gameState.turn + 1,
-        role: 'narrator',
-        text: result.narration,
-        locationId: nextLoc,
-        sceneBeat: result.sceneBeat,
-        speaker: result.activeCharacter,
-        statDeltas: d,
-        worldNote: worldNotes.length > 0 ? worldNotes.join(' · ') : undefined,
-      };
-
-      setGameState((prev) => ({
-        ...prev,
-        turn: prev.turn + 1,
-        locationId: nextLoc,
-        activeCharacter: result.activeCharacter ?? prev.activeCharacter,
-        sceneBeat: result.sceneBeat ?? prev.sceneBeat,
-        stats: nextStats,
-        wounds: nextWounds,
-        tigersSaved: Math.max(0, prev.tigersSaved + (result.tigersSavedDelta ?? 0)),
-        tigersLost: Math.max(0, prev.tigersLost + (result.tigersLostDelta ?? 0)),
-        campsDestroyed: Math.max(
-          0,
-          prev.campsDestroyed + (result.campsDestroyedDelta ?? 0)
-        ),
-        activePoacherCamps: Math.max(
-          0,
-          prev.activePoacherCamps + (result.activePoacherCampsDelta ?? 0)
-        ),
-        worldScars: nextWorldScars,
-        locationStates: nextLocationStates,
-        choices:
-          Array.isArray(result.choices) && result.choices.length > 0
-            ? result.choices.slice(0, 4)
-            : prev.choices,
-        blazeStatus: result.blazeStatus ?? prev.blazeStatus,
-        irisStatus: result.irisStatus ?? prev.irisStatus,
-        bossStatus: result.bossStatus ?? prev.bossStatus,
-        captureArcCompleted: Boolean(
-          prev.captureArcCompleted || result.captureArcCompleted
-        ),
-        bossDefeated: Boolean(prev.bossDefeated || result.bossDefeated),
-        isGameOver: Boolean(result.isGameOver || nextStats.health === 0),
-        endingSummary: result.endingSummary ?? prev.endingSummary,
-        entries: [...prev.entries, narratorEntry],
-      }));
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : 'Unable to continue the story right now.';
-      setErrorMsg(message);
-      setLastFailedAction(trimmed);
-      // Roll back the optimistic player entry so retrying stays clean
-      setGameState(gameState);
-    } finally {
-      setIsLoading(false);
-    }
+    }, 260);
   };
 
   const handleTravel = (locationId: LocationId) => {
