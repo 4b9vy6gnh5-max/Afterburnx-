@@ -21,7 +21,7 @@ export const REFERENCE_PLATES: ReferencePlate[] = [
     subtitle: 'Blaze · Front Three-Quarter',
     category: 'blaze',
     aspectRatio: '3:4',
-    src: '/src/assets/images/blaze_portrait_1797975487624.jpg',
+    src: '/src/assets/images/blaze_anime_portrait_1797983083789.jpg',
     alt: 'Waist-up portrait of Blaze showing tan skin, yellow eyes, and messy short brown hair against dark charcoal.',
     objectPosition: 'center 15%',
     prompt:
@@ -35,7 +35,7 @@ export const REFERENCE_PLATES: ReferencePlate[] = [
     subtitle: 'Blaze · Backlit Atmosphere',
     category: 'blaze',
     aspectRatio: '3:4',
-    src: '/src/assets/images/blaze_dynamic_1797975487911.jpg',
+    src: '/src/assets/images/blaze_anime_portrait_1797983083789.jpg',
     alt: 'Blaze glancing over his shoulder with golden amber backlighting highlighting his messy brown hair and glowing yellow eyes.',
     objectPosition: 'center 15%',
     prompt:
@@ -49,7 +49,7 @@ export const REFERENCE_PLATES: ReferencePlate[] = [
     subtitle: 'Onyxfang · Complete Silhouette',
     category: 'onyxfang',
     aspectRatio: '3:4',
-    src: '/src/assets/images/onyxfang_fullbody_1797975484474.jpg',
+    src: '/src/assets/images/onyxfang_anime_portrait_1797983083215.jpg',
     alt: 'Full-body illustration of Onyxfang wearing a black jacket, black combat shorts, thigh dagger strap, and black combat boots.',
     objectPosition: 'center 10%',
     prompt:
@@ -63,7 +63,7 @@ export const REFERENCE_PLATES: ReferencePlate[] = [
     subtitle: 'Onyxfang · Tight Portrait',
     category: 'onyxfang',
     aspectRatio: '3:4',
-    src: '/src/assets/images/onyxfang_closeup_1797975486642.jpg',
+    src: '/src/assets/images/onyxfang_anime_portrait_1797983083215.jpg',
     alt: 'Close-up portrait of Onyxfang highlighting her tanish skin, vertical eye scar, orange eyes, and long dark ginger hair with a loose strand across her face.',
     objectPosition: 'center 18%',
     prompt:
